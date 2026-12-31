@@ -25,18 +25,18 @@ a{color:#166454}
 output{display:block;margin-bottom:12px;overflow-wrap:anywhere}
 </style>
 <main>
-<header><small>BILLS &nbsp; / &nbsp; TEST</small>
+<header><small>BILLS</small>
 <svg width="38" height="38" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="26" height="23" rx="4"/><path d="M3 13h26M10 2v8M22 2v8M11 20l4 4 7-8"/></svg>
-<h1>Monthly bill schedule</h1><p>Copy last month’s bills into the Test tab.</p></header>
+<h1>Monthly bill schedule</h1><p>Append the previous month’s bills to the Bills tab.</p></header>
 <form>
 <label id="connection">Google Sheets link<input type="url" required id="url" placeholder="Paste your Bills spreadsheet URL"></label>
 <section><label>Month<select id="month"></select></label><label>Year<input id="year" type="number" min="1901" max="9999" required></label></section>
 <p id="summary"></p>
-<button>Add bills to Test</button>
+<button>Append to Bills</button>
 <output role="status"></output>
-<footer>Only Test will change. <a hidden target="_blank" rel="noopener noreferrer">Open spreadsheet ↗</a></footer>
+<footer><a hidden target="_blank" rel="noopener noreferrer">Open spreadsheet ↗</a></footer>
 </form></main>
-<script src="plan.js?v=2"></script>
+<script src="plan.js?v=3"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const $ = selector=>document.querySelector(selector)
@@ -88,20 +88,17 @@ $('form').onsubmit=async event=>{
       if(!response.ok) throw Error(data.error?.message||'Check your spreadsheet access.')
       return data
     }
-    statusBox.textContent='Checking Bills and Test…'
+    statusBox.textContent='Checking Bills…'
     const {sheets}=await api('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)))')
-    const test=sheets.find(s=>s.properties.title==='Test')?.properties
-    if(!sheets.some(s=>s.properties.sheetId===0&&s.properties.title==='Bills'))
-      throw Error('Use the original Bills spreadsheet.')
-    const sheetId=test?.sheetId ?? Math.max(...sheets.map(s=>s.properties.sheetId))+1
-    if(test) $('a').hash='gid='+sheetId
-    const ranges='ranges=Bills!A:B'+(test?'&ranges=Test!A:F':'')
-    const {valueRanges:[source,target]}=await api('/values:batchGet?'+ranges+'&valueRenderOption=UNFORMATTED_VALUE')
-    const {requests,count}=prepare(source.values||[],test,target?.values||[],sheetId,y,m)
+    const bills=sheets.find(s=>s.properties.sheetId===0&&s.properties.title==='Bills')?.properties
+    if(!bills) throw Error('Use the original Bills spreadsheet.')
+    const {values}=await api('/values/Bills!A:Z?valueRenderOption=UNFORMATTED_VALUE')
+    if(values?.[0]?.[1]!=='Item'||values[0][5]!=='Balance') throw Error('Unexpected Bills layout. No changes made.')
+    const {requests,count}=plan(values,y,m,bills.gridProperties.rowCount)
     statusBox.textContent='Adding '+count+' bills…'
     await api(':batchUpdate',{requests})
-    $('a').hash='gid='+sheetId
-    statusBox.textContent='Added '+count+' bills for '+labelDate(new Date(y,m-1,1))+' to Test.'
+    $('a').hash='gid=0&range=A'+(values.length+1)
+    statusBox.textContent='Added '+count+' bills for '+labelDate(new Date(y,m-1,1))+' to Bills.'
   }catch(error){statusBox.textContent=error.message}
   finally{controls.forEach(c=>c.disabled=false)}
 }
