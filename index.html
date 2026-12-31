@@ -19,7 +19,9 @@ label{font-size:14px;font-weight:650;display:block;min-width:0}
 input,select,button{display:block;width:100%;font:16px system-ui;padding:13px;border:1px solid #bdcec6;background:white;color:inherit;border-radius:10px;margin:6px 0 18px}
 button{cursor:pointer;background:#176552;color:white;font-weight:650;border:none;margin:24px 0 14px}
 button:disabled{opacity:.6}
-#summary,footer{color:#526760;font-size:14px}
+#summary,footer,#accountHelp{color:#526760;font-size:14px}
+#account{margin-bottom:4px}
+#accountHelp{margin-bottom:16px}
 footer{text-align:center}
 a{color:#166454}
 output{display:block;margin-bottom:12px;overflow-wrap:anywhere}
@@ -31,6 +33,9 @@ output{display:block;margin-bottom:12px;overflow-wrap:anywhere}
 <form>
 <label id="connection">Google Sheets link<input type="url" required id="url" placeholder="Paste your Bills spreadsheet URL"></label>
 <section><label>Month<select id="month"></select></label><label>Year<input id="year" type="number" min="1901" max="9999" required></label></section>
+<label>Default Google account (optional)
+<input id="account" type="email" autocomplete="off" placeholder="you@example.com" aria-describedby="accountHelp"></label>
+<p id="accountHelp">Saved in this browser. Clear the address to choose an account each time.</p>
 <p id="summary"></p>
 <button>Append to Bills</button>
 <output role="status"></output>
@@ -58,15 +63,33 @@ function refresh(){
   $('a').href='https://docs.google.com/spreadsheets/d/'+idFromUrl()+'/edit'
   $('#summary').textContent=year.validity.valid?'Source: '+labelDate(new Date(+year.value,month.value-2,1))+' · Dates that don’t fit move to the last day of the month.':''
 }
+const account=$('#account')
+const accountKey='Bills.defaultGoogleAccount'
+function storageWarning(){
+  $('#accountHelp').textContent='Browser storage is unavailable. Your preference may not be saved.'
+}
+try { account.value=localStorage.getItem(accountKey)||'' }
+catch { storageWarning() }
+function saveAccount(){
+  if(!account.validity.valid) return
+  try {
+    if(account.value.trim()) localStorage.setItem(accountKey,account.value.trim())
+    else localStorage.removeItem(accountKey)
+  } catch { storageWarning() }
+}
+account.onchange=saveAccount
+account.oninput=()=>{ if(!account.value) saveAccount() }
 $('form').oninput=refresh
 refresh()
 function authorize(){
+  const email=account.value.trim()
   return new Promise((resolve,reject)=>{
     if(!window.google?.accounts) return reject(Error('Google sign-in is unavailable. Reload and try again.'))
     const fail=()=>reject(Error('Google sign-in did not finish. Allow pop-ups and try again.'))
     google.accounts.oauth2.initTokenClient({
       client_id:'124664852157-in0v88rdd0nodr2rd3v6pgairgrnmvis.apps.googleusercontent.com',
       scope:'https://www.googleapis.com/auth/spreadsheets',
+      ...(email ? {login_hint:email,prompt:''} : {prompt:'select_account'}),
       callback:r=>r.access_token?resolve(r.access_token):fail(),error_callback:fail
     }).requestAccessToken()
   })
@@ -75,6 +98,7 @@ $('form').onsubmit=async event=>{
   event.preventDefault()
   const id=idFromUrl(), y=+year.value, m=+month.value
   if(!id){statusBox.textContent='Enter a Google Sheets link.';return}
+  saveAccount()
   const controls=document.querySelectorAll('input,select,button')
   controls.forEach(c=>c.disabled=true)
   try{
