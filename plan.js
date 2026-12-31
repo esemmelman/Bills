@@ -30,3 +30,27 @@ function plan(bills, test, sheetId, year, month, capacity) {
       fields:'userEnteredFormat.textFormat.bold'}})
   return {requests,count:rows.length}
 }
+
+function prepare(bills, existing, test, sheetId, year, month) {
+  const fresh = !existing || !test.length
+  const capacity = existing?.gridProperties.rowCount ?? 1000
+  if (!fresh && (test.length < 2 || test[0][1] !== 'Item' || test[0][5] !== 'Balance'))
+    throw Error('Unexpected layout in Test. No changes made.')
+  const result = plan(bills, fresh ? [[],[]] : test, sheetId, year, month, capacity)
+  if (!fresh) return result
+  const setup = []
+  if (!existing) setup.push({addSheet:{properties:{sheetId,title:'Test',
+    gridProperties:{frozenRowCount:1,rowCount:capacity,columnCount:6}}}})
+  const last = bills.findLastIndex(([n])=>Number.isFinite(n) &&
+    n>=serial(year,month-2,1) && n<serial(year,month-1,1)) + 1
+  const header = {startRowIndex:0,endRowIndex:2,startColumnIndex:0,endColumnIndex:6}
+  setup.push({copyPaste:{source:{...header,sheetId:0},destination:{...header,sheetId},pasteType:'PASTE_NORMAL'}},
+    {updateCells:{start:{sheetId,rowIndex:1,columnIndex:1},rows:[{values:[
+      {userEnteredValue:{stringValue:'Opening balance'}},{},{},{},
+      {userEnteredValue:{formulaValue:'=Bills!$F$'+last}}]}],fields:'userEnteredValue'}})
+  for (const [i,pixelSize] of [120,340,130,130,130,150].entries())
+    setup.push({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:i,endIndex:i+1},
+      properties:{pixelSize},fields:'pixelSize'}})
+  result.requests.unshift(...setup)
+  return result
+}

@@ -36,7 +36,7 @@ output{display:block;margin-bottom:12px;overflow-wrap:anywhere}
 <output role="status"></output>
 <footer>Only Test will change. <a hidden target="_blank" rel="noopener noreferrer">Open spreadsheet ↗</a></footer>
 </form></main>
-<script src="plan.js"></script>
+<script src="plan.js?v=2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const $ = selector=>document.querySelector(selector)
@@ -91,14 +91,16 @@ $('form').onsubmit=async event=>{
     statusBox.textContent='Checking Bills and Test…'
     const {sheets}=await api('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)))')
     const test=sheets.find(s=>s.properties.title==='Test')?.properties
-    if(!test||!sheets.some(s=>s.properties.sheetId===0&&s.properties.title==='Bills'))
-      throw Error('Use the original spreadsheet with Bills and Test tabs.')
-    $('a').hash='gid='+test.sheetId
-    const {valueRanges:[source,target]}=await api('/values:batchGet?ranges=Bills!A:B&ranges=Test!A:Z&valueRenderOption=UNFORMATTED_VALUE')
-    if(!(target.values?.length>=2)) throw Error('Test needs its header and opening balance.')
-    const {requests,count}=plan(source.values||[],target.values,test.sheetId,y,m,test.gridProperties.rowCount)
+    if(!sheets.some(s=>s.properties.sheetId===0&&s.properties.title==='Bills'))
+      throw Error('Use the original Bills spreadsheet.')
+    const sheetId=test?.sheetId ?? Math.max(...sheets.map(s=>s.properties.sheetId))+1
+    if(test) $('a').hash='gid='+sheetId
+    const ranges='ranges=Bills!A:B'+(test?'&ranges=Test!A:F':'')
+    const {valueRanges:[source,target]}=await api('/values:batchGet?'+ranges+'&valueRenderOption=UNFORMATTED_VALUE')
+    const {requests,count}=prepare(source.values||[],test,target?.values||[],sheetId,y,m)
     statusBox.textContent='Adding '+count+' bills…'
     await api(':batchUpdate',{requests})
+    $('a').hash='gid='+sheetId
     statusBox.textContent='Added '+count+' bills for '+labelDate(new Date(y,m-1,1))+' to Test.'
   }catch(error){statusBox.textContent=error.message}
   finally{controls.forEach(c=>c.disabled=false)}
