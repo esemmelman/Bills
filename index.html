@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bills | Monthly schedule</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5ef;color:#163934;font:16px/1.5 system-ui;display:grid;place-items:center;min-height:100svh;padding:18px}
+main{background:white;border:1px solid #dde5dc;border-radius:24px;width:min(100%,510px);overflow:hidden;box-shadow:0 16px 55px #1639340c}
+header,form{padding:clamp(22px,6vw,38px)}
+header{background:#123e38;color:white;position:relative}
+small{font-weight:700;letter-spacing:.16em;color:#bfe5ba}
+h1{font:normal 36px Georgia;margin:22px 0 8px}
+p{margin:0}
+header p{color:#d4e6df}
+svg{position:absolute;right:32px;top:26px;color:#c5edac}
+section{display:grid;grid-template-columns:3fr 2fr;gap:14px}
+label{font-size:14px;font-weight:650;display:block;min-width:0}
+input,select,button{display:block;width:100%;font:16px system-ui;padding:13px;border:1px solid #bdcec6;background:white;color:inherit;border-radius:10px;margin:6px 0 18px}
+button{cursor:pointer;background:#176552;color:white;font-weight:650;border:none;margin:24px 0 14px}
+button:disabled{opacity:.6}
+#summary,footer{color:#526760;font-size:14px}
+footer{text-align:center}
+a{color:#166454}
+output{display:block;margin-bottom:12px;overflow-wrap:anywhere}
+</style>
+<main>
+<header><small>BILLS &nbsp; / &nbsp; TEST</small>
+<svg width="38" height="38" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="26" height="23" rx="4"/><path d="M3 13h26M10 2v8M22 2v8M11 20l4 4 7-8"/></svg>
+<h1>Monthly bill schedule</h1><p>Copy last month’s bills into the Test tab.</p></header>
+<form>
+<label id="connection">Google Sheets link<input type="url" required id="url" placeholder="Paste your Bills spreadsheet URL"></label>
+<section><label>Month<select id="month"></select></label><label>Year<input id="year" type="number" min="1901" max="9999" required></label></section>
+<p id="summary"></p>
+<button>Add bills to Test</button>
+<output role="status"></output>
+<footer>Only Test will change. <a hidden target="_blank" rel="noopener noreferrer">Open spreadsheet ↗</a></footer>
+</form></main>
+<script src="plan.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const $ = selector=>document.querySelector(selector)
+const month=$('#month'), year=$('#year'), url=$('#url'), statusBox=$('output')
+const now=new Date()
+const labelDate=d=>d.toLocaleString('en-US',{month:'long',year:'numeric'})
+for(let i=0;i<12;i++) month.add(new Option(new Date(2020,i).toLocaleString('en-US',{month:'long'}),i+1))
+month.value=(now.getMonth()+1)%12+1
+year.value=now.getFullYear()+(now.getMonth()===11?1:0)
+const idFromUrl=()=>url.value.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/)?.[1]
+const key=location.hash.slice(1)
+if(/^[\w-]{20,}$/.test(key)){
+  url.value='https://docs.google.com/spreadsheets/d/'+key+'/edit'
+  $('#connection').hidden=true
+}
+function refresh(){
+  statusBox.textContent=''
+  $('a').hidden=!idFromUrl()
+  $('a').href='https://docs.google.com/spreadsheets/d/'+idFromUrl()+'/edit'
+  $('#summary').textContent=year.validity.valid?'Source: '+labelDate(new Date(+year.value,month.value-2,1))+' · Dates that don’t fit move to the last day of the month.':''
+}
+$('form').oninput=refresh
+refresh()
+function authorize(){
+  return new Promise((resolve,reject)=>{
+    if(!window.google?.accounts) return reject(Error('Google sign-in is unavailable. Reload and try again.'))
+    const fail=()=>reject(Error('Google sign-in did not finish. Allow pop-ups and try again.'))
+    google.accounts.oauth2.initTokenClient({
+      client_id:'124664852157-in0v88rdd0nodr2rd3v6pgairgrnmvis.apps.googleusercontent.com',
+      scope:'https://www.googleapis.com/auth/spreadsheets',
+      callback:r=>r.access_token?resolve(r.access_token):fail(),error_callback:fail
+    }).requestAccessToken()
+  })
+}
+$('form').onsubmit=async event=>{
+  event.preventDefault()
+  const id=idFromUrl(), y=+year.value, m=+month.value
+  if(!id){statusBox.textContent='Enter a Google Sheets link.';return}
+  const controls=document.querySelectorAll('input,select,button')
+  controls.forEach(c=>c.disabled=true)
+  try{
+    statusBox.textContent='Waiting for Google sign-in…'
+    const token=await authorize()
+    async function api(path,body){
+      const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+path,{
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        method:body?'POST':'GET',body:JSON.stringify(body)})
+      const data=await response.json()
+      if(!response.ok) throw Error(data.error?.message||'Check your spreadsheet access.')
+      return data
+    }
+    statusBox.textContent='Checking Bills and Test…'
+    const {sheets}=await api('?fields=sheets(properties(sheetId,title,gridProperties(rowCount)))')
+    const test=sheets.find(s=>s.properties.title==='Test')?.properties
+    if(!test||!sheets.some(s=>s.properties.sheetId===0&&s.properties.title==='Bills'))
+      throw Error('Use the original spreadsheet with Bills and Test tabs.')
+    $('a').hash='gid='+test.sheetId
+    const {valueRanges:[source,target]}=await api('/values:batchGet?ranges=Bills!A:B&ranges=Test!A:Z&valueRenderOption=UNFORMATTED_VALUE')
+    if(!(target.values?.length>=2)) throw Error('Test needs its header and opening balance.')
+    const {requests,count}=plan(source.values||[],target.values,test.sheetId,y,m,test.gridProperties.rowCount)
+    statusBox.textContent='Adding '+count+' bills…'
+    await api(':batchUpdate',{requests})
+    statusBox.textContent='Added '+count+' bills for '+labelDate(new Date(y,m-1,1))+' to Test.'
+  }catch(error){statusBox.textContent=error.message}
+  finally{controls.forEach(c=>c.disabled=false)}
+}
+</script>
+</html>
