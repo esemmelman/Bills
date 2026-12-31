@@ -52,15 +52,22 @@ for(let i=0;i<12;i++) month.add(new Option(new Date(2020,i).toLocaleString('en-U
 month.value=(now.getMonth()+1)%12+1
 year.value=now.getFullYear()+(now.getMonth()===11?1:0)
 const idFromUrl=()=>url.value.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/)?.[1]
-const key=location.hash.slice(1)
+const sheetKey='Bills.defaultSpreadsheet'
+const sheetUrl=id=>'https://docs.google.com/spreadsheets/d/'+id+'/edit?gid=0#gid=0'
+let key=''
+try { key=localStorage.getItem(sheetKey)||'' } catch {}
+if(!key && /^[\w-]{20,}$/.test(location.hash.slice(1))){
+  key=location.hash.slice(1)
+  try { localStorage.setItem(sheetKey,key) } catch {}
+}
 if(/^[\w-]{20,}$/.test(key)){
-  url.value='https://docs.google.com/spreadsheets/d/'+key+'/edit'
+  url.value=sheetUrl(key)
   $('#connection').hidden=true
 }
 function refresh(){
   statusBox.textContent=''
   $('a').hidden=!idFromUrl()
-  $('a').href='https://docs.google.com/spreadsheets/d/'+idFromUrl()+'/edit'
+  $('a').href=sheetUrl(idFromUrl())
   $('#summary').textContent=year.validity.valid?'Source: '+labelDate(new Date(+year.value,month.value-2,1))+' · Dates that don’t fit move to the last day of the month.':''
 }
 const account=$('#account')
